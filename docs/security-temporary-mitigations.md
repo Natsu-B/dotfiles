@@ -99,3 +99,14 @@ Draft PR の変更は **mainに適用済みとは扱わない**。更新と復�
 
 ### 修正を適用できない間の緩和
 不明な出所のAnkiデッキや添付物、Brotliストリーム、XMLを開かない。glib-networkingが攻撃者管理のTLSサーバーと通信する経路がある場合は使用を見直す。これらは更新の代替ではなく、個別のアプリ到達性を確認する。
+
+## RTX830 VPN向けstrongSwanの限定更新（2026-12-12、[PR #29](https://github.com/Natsu-B/dotfiles/pull/29)）
+- **状態:** Draft。mainへマージされるまでは適用済みと扱わない。
+- **対象:** `nixos/rtx830-vpn.nix` の `strongswanIkev1` と、これを引数に受け取るNetworkManager-l2tp。従来のVPN設定・IKEv1有効化は保持する。
+- **変更前:** 固定stable nixpkgs `f68407657ad294471eb4b2e65d193df26edf729f` のstrongSwan 6.1.0に `configureFlags = (old.configureFlags or [ ]) ++ [ "--enable-ikev1" ];` だけを適用。
+- **変更後:** 既存overrideに6.2.0のversion/srcを追加し、廃止プラグインのconfigure flagを除外。固定hashはnixpkgs `5f9d1f822b7bc6a69943f2de75118a7ca4aa5e17` のstrongSwan定義に一致。
+- **根拠:** [CVE-2026-132821](https://www.strongswan.org/security/CVE-2026-132821.html)（認証前のIKEv1通知処理）、[CVE-2026-132816](https://www.strongswan.org/security/CVE-2026-132816.html)（SAリソース枯渇）。いずれも2026-12-07公表、6.2.0で修正。IKEv1は6.1.0以降既定無効だが、この構成では明示的に有効。
+- **残存リスク:** 実際の通信への介入、到達性、VPN稼働状態は未確認。IKEv1自体のリスクや、同日公表の他の脆弱性の個別到達性をすべて解消したとは扱わない。
+- **検証:** 固定nixpkgsのパッケージ定義、上流アドバイザリ、6.2.0のソースhash、旧・新nixpkgsで既存3パッチのblob SHA一致を確認。Nix評価・ビルド・NetworkManager-l2tpの実行時参照先・VPN接続テストは未実施。Draft維持。
+- **解除条件:** 固定stable nixpkgsのstrongSwanが当該CVE修正を含み、IKEv1有効化を維持したビルドと実際の参照先・接続互換性が確認できること。上流リリースやlock変更だけで撤去しない。
+- **復旧差分:** `strongswanIkev1`のversion/src指定と廃止フラグ除外を削除し、変更前の `configureFlags = (old.configureFlags or [ ]) ++ [ "--enable-ikev1" ];` に戻す。NetworkManager-l2tpや他の暫定回避策は変更しない。
