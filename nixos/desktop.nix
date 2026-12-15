@@ -1,24 +1,4 @@
-{ pkgs, unstable, ... }:
-let
-  # Keep rc.xml immutable. F3 changes only this login's private copy.
-  labwc = pkgs.writeShellScriptBin "labwc" ''
-    set -eu
-    rc="$XDG_RUNTIME_DIR/dotfiles-labwc.xml"
-    ${pkgs.coreutils}/bin/install -m600 "''${XDG_CONFIG_HOME:-$HOME/.config}/labwc/rc.xml" "$rc"
-    exec ${pkgs.labwc}/bin/labwc -c "$rc" -s "${pkgs.uwsm}/bin/uwsm finalize LABWC_PID"
-  '';
-  labwcSession = pkgs.writeTextFile {
-    name = "labwc-uwsm";
-    destination = "/share/wayland-sessions/labwc-uwsm.desktop";
-    passthru.providedSessions = [ "labwc-uwsm" ];
-    text = ''
-      [Desktop Entry]
-      Name=labwc (DMS)
-      Type=Application
-      Exec=${pkgs.uwsm}/bin/uwsm start -F -e -D labwc -- ${labwc}/bin/labwc
-    '';
-  };
-in {
+{ pkgs, unstable, ... }: {
   programs.hyprland = {
     enable = true;
     withUWSM = true;
@@ -39,7 +19,6 @@ in {
   services.xserver.enable = true;
   services.displayManager = {
     gdm.enable = true;
-    sessionPackages = [ labwcSession ];
     defaultSession = "hyprland-uwsm";
   };
   services.desktopManager.gnome.enable = true;
@@ -82,17 +61,11 @@ in {
 
   # Keep DMS out of the GNOME fallback without fighting UWSM ordering.
   systemd.user.services.dms.unitConfig.ConditionEnvironment =
-    [ "|XDG_CURRENT_DESKTOP=Hyprland" "|XDG_CURRENT_DESKTOP=labwc" ];
+    "XDG_CURRENT_DESKTOP=Hyprland";
 
   # This module selects Zoom's portal dependencies for the enabled desktops.
   programs.zoom-us.enable = true;
 
-  xdg.portal.wlr.enable = true;
-  xdg.portal.config.labwc = {
-    default = [ "gtk" ];
-    "org.freedesktop.impl.portal.ScreenCast" = [ "wlr" ];
-    "org.freedesktop.impl.portal.Screenshot" = [ "wlr" ];
-  };
   xdg.portal.extraPortals = [ pkgs.xdg-desktop-portal-gtk ];
   xdg.portal.config.hyprland = {
     default = [ "hyprland" "gtk" ];

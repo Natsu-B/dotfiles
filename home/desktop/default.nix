@@ -1,7 +1,6 @@
 { config, osConfig, pkgs, unstable, lib, ... }:
 let
   target = "wayland-session@hyprland.desktop.target";
-  labTarget = "wayland-session@labwc.target";
   tools = import ./packages.nix { inherit pkgs unstable; };
   inherit (tools) wallpaper keyboard trackpoint clipboard clipboardMenu locker cheatsheet profiles;
   clipboardHardening = {
@@ -18,7 +17,7 @@ let
     inherit name exec icon;
     terminal = false;
     categories = [ "Utility" ];
-    # These dotfiles include a GNOME fallback. Hide Hyprland actions
+    # These dotfiles provide Hyprland and GNOME sessions. Hide Hyprland actions
     # in the GNOME fallback using a registered desktop ID. OnlyShowIn=Hyprland
     # fails desktop-file-validate; X-Hyprland would not match the real session.
     settings.NotShowIn = "GNOME;";
@@ -57,12 +56,7 @@ in {
       mouse_map shift+middle release ungrabbed,grabbed no_op
       mouse_map shift+middle press grabbed no_op
     '';
-    # Keep GNOME's module setup and Qt5 support; both UWSM sessions unset GTK's override.
-    "uwsm/env-labwc".text = ''
-      unset GTK_IM_MODULE
-      export XKB_DEFAULT_LAYOUT=jp
-      export NIXOS_OZONE_WL=1
-    '';
+    # Keep GNOME's module setup and Qt5 support; only Hyprland unsets GTK's override.
     "uwsm/env-hyprland".text = ''
       unset GTK_IM_MODULE
       # Nix's Electron wrappers enable native Wayland + text-input-v3 here.
@@ -118,7 +112,7 @@ in {
       general {
         lock_cmd = ${locker}/bin/desktop-lock
         before_sleep_cmd = ${pkgs.systemd}/bin/loginctl lock-session
-        after_sleep_cmd = ${pkgs.bash}/bin/bash -c '[[ -n "$HYPRLAND_INSTANCE_SIGNATURE" ]] || exit 0; exec ${pkgs.hyprland}/bin/hyprctl dispatch "hl.dsp.dpms({ action = \"on\" })"'
+        after_sleep_cmd = ${pkgs.hyprland}/bin/hyprctl dispatch 'hl.dsp.dpms({ action = "on" })'
         inhibit_sleep = 3
       }
     '';
@@ -232,8 +226,8 @@ in {
       Unit = {
         Description = "Text clipboard history in private tmpfs";
         After = [ "graphical-session.target" ];
-        PartOf = [ target labTarget ];
-        ConditionEnvironment = [ "|XDG_CURRENT_DESKTOP=Hyprland" "|XDG_CURRENT_DESKTOP=labwc" ];
+        PartOf = [ target ];
+        ConditionEnvironment = "XDG_CURRENT_DESKTOP=Hyprland";
       };
       Service = clipboardHardening // {
         Type = "exec";
@@ -252,7 +246,7 @@ in {
         Description = "Private clipboard selector";
         Requisite = [ "dotfiles-clipboard.service" ];
         After = [ "dotfiles-clipboard.service" ];
-        PartOf = [ "dotfiles-clipboard.service" target labTarget ];
+        PartOf = [ "dotfiles-clipboard.service" target ];
       };
       Service = clipboardHardening // {
         Type = "oneshot";
@@ -265,8 +259,8 @@ in {
       Unit = {
         Description = "Secure lock/suspend bridge (idle timers belong to DMS)";
         After = [ "graphical-session.target" ];
-        PartOf = [ target labTarget ];
-        ConditionEnvironment = [ "|XDG_CURRENT_DESKTOP=Hyprland" "|XDG_CURRENT_DESKTOP=labwc" ];
+        PartOf = [ target ];
+        ConditionEnvironment = "XDG_CURRENT_DESKTOP=Hyprland";
       };
       Service = { ExecStart = "${pkgs.hypridle}/bin/hypridle"; Restart = "on-failure"; RestartSec = 2; };
       Install.WantedBy = [ "graphical-session.target" ];

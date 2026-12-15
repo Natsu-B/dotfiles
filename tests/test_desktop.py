@@ -396,7 +396,7 @@ class ConfigTests(unittest.TestCase):
         home = (DESKTOP / 'default.nix').read_text()
         self.assertIn('target = "graphical-session.target";', nixos)
         self.assertIn('ConditionEnvironment =', nixos)
-        self.assertIn('"|XDG_CURRENT_DESKTOP=Hyprland"', nixos)
+        self.assertIn('"XDG_CURRENT_DESKTOP=Hyprland"', nixos)
         self.assertNotIn('Install.WantedBy = [ target ];', home)
         self.assertGreaterEqual(home.count('Install.WantedBy = [ "graphical-session.target" ];'), 3)
 

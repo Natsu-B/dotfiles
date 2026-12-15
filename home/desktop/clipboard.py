@@ -80,8 +80,8 @@ def purge():
 def resume():
     if (runtime() / 'dotfiles-screen-locked').exists():
         raise RuntimeError('Clipboard recording cannot be resumed while locked')
-    if not (active('wayland-session@hyprland.desktop.target') or active('wayland-session@labwc.target')):
-        raise RuntimeError('Clipboard history is only enabled in Hyprland or labwc')
+    if not active('wayland-session@hyprland.desktop.target'):
+        raise RuntimeError('Clipboard history is only enabled in the Hyprland session')
     run(['systemctl', '--user', 'start', UNIT])
 
 
