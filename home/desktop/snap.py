@@ -122,7 +122,7 @@ def choose(windows, direction):
     icons = desktop_icons()
     result = sp.run([
         'rofi', '-dmenu', '-i', '-no-custom', '-sync', '-show-icons', '-format', 'i',
-        '-p', f'{SIDE[direction]}に並べるアプリ', '-click-to-exit',
+        '-p', '起動中のアプリ' if direction is None else f'{SIDE[direction]}に並べるアプリ', '-click-to-exit',
         '-me-select-entry', '', '-me-accept-entry', 'MousePrimary',
         '-theme-str', 'entry { placeholder: "起動中のアプリを検索"; }',
     ], input='\n'.join(row(w, icons) for w in windows) + '\n', capture_output=True, text=True)
@@ -133,6 +133,16 @@ def choose(windows, direction):
     except ValueError:
         return None
     return windows[index]['address'] if 0 <= index < len(windows) else None
+
+
+def switch_window():
+    # Select by address without activating a hidden workspace via Wayland.
+    windows = candidates(query('clients'), None)
+    if not windows:
+        return
+    selected = choose(windows, None)
+    if selected is not None:
+        sp.run(['desktop-focus-window', '--address', selected], check=True)
 
 
 def snap(direction):
@@ -183,8 +193,11 @@ def snap(direction):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('direction', choices=OPPOSITE)
+    parser.add_argument('direction', choices=[*OPPOSITE, 'switch'])
     args = parser.parse_args()
+    if args.direction == 'switch':
+        switch_window()
+        return
     with (Path(os.environ['XDG_RUNTIME_DIR']) / 'dotfiles-snap-assist.lock').open('a') as lock:
         try:
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)

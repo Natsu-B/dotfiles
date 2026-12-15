@@ -60,51 +60,31 @@ local function display_toggle(mode)
     end
 end
 
--- A shared minimized workspace brings every hidden window back together.
--- Give each window its own workspace, and always address the active window.
+-- One hidden workspace. Never toggle it into view.
+local storage = "special:minimized"
 local function minimize()
-    local window = hl.get_active_window()
-    if not window or not window.workspace then return end
-    local base = "minimized-" .. window.address:gsub("^0x", "")
-    local name, occupied, suffix = base, {}, 0
-    -- New windows can join a revealed special workspace. Never hide those too.
-    for _, other in ipairs(hl.get_windows()) do
-        if other.address ~= window.address and other.workspace then
-            occupied[other.workspace.name] = true
-        end
-    end
-    while occupied["special:" .. name] do
-        suffix = suffix + 1
-        name = base .. "-" .. suffix
-    end
-    local target = "special:" .. name
-    local monitor = window.monitor or hl.get_active_monitor()
-    local special = monitor and monitor.active_special_workspace
-    if window.workspace.name ~= target then
-        hl.dispatch(hl.dsp.window.move({ window = "address:" .. window.address,
-            workspace = target, follow = false }))
-    end
-    if special and special.name == target then
-        hl.dispatch(hl.dsp.workspace.toggle_special(name))
-    end
+    local w = hl.get_active_window()
+    if not w or not w.workspace or w.workspace.name == storage then return end
+    local selector = "address:" .. w.address
+    if w.pinned then hl.dispatch(hl.dsp.window.pin({ window = selector, action = "off" })) end
+    if w.group then hl.dispatch(hl.dsp.window.move({ window = selector, out_of_group = true })) end
+    hl.dispatch(hl.dsp.window.move({ window = selector, workspace = storage, follow = false }))
 end
 
--- Explicitly viewing all minimized windows retains the existing Ctrl+M action.
--- Win+M still removes just the selected window from this shared view.
-local function toggle_minimized()
-    local monitor = hl.get_active_monitor()
-    local special = monitor and monitor.active_special_workspace
-    if not special or special.name ~= "special:minimized" then
-        for _, window in ipairs(hl.get_windows()) do
-            local name = window.workspace and window.workspace.name
-            if name and name:match("^special:minimized%-") then
-                hl.dispatch(hl.dsp.window.move({ window = "address:" .. window.address,
-                    workspace = "special:minimized", follow = false }))
-            end
-        end
-    end
-    hl.dispatch(hl.dsp.workspace.toggle_special("minimized"))
-end
+-- Hyprland emits urgent before focusing an activation request. Move the
+-- requested window out first so a notification cannot expose its siblings.
+hl.on("window.urgent", function(w)
+    if not w or not w.mapped or not w.workspace or w.workspace.name ~= storage then return end
+    local monitor = w.monitor or hl.get_active_monitor()
+    local dest = monitor and monitor.active_workspace
+    if not dest or dest.special then return end
+    hl.dispatch(hl.dsp.window.move({ window = "address:" .. w.address,
+        workspace = dest.id > 0 and dest.id or "name:" .. dest.name, follow = false }))
+end)
+
+hl.on("window.close", function(w)
+    restore_frames[w.address] = nil
+end)
 
 -- Keys are XKB physical codes (evdev + 8), unaffected by typing profile.
 hl.bind("SUPER + space", hl.dsp.exec_cmd(c.launcher), { description = "Apps and actions" })
@@ -129,7 +109,6 @@ hl.bind("SUPER + CTRL + F5", hl.dsp.exec_cmd(c.restartShell), { description = "R
 
 hl.bind("SUPER + SHIFT + code:24", hl.dsp.window.close(), { description = "Close window (Win+Shift+Q)" })
 hl.bind("SUPER + code:58", minimize, { description = "Minimize selected window (Win+M)" })
-hl.bind("SUPER + CTRL + code:58", toggle_minimized, { description = "Show / hide minimized windows (Win+Ctrl+M)" })
 hl.bind("SUPER + code:41", display_toggle(1), { description = "Maximize with bar (Win+F)" })
 hl.bind("SUPER + SHIFT + code:41", display_toggle(2), { description = "Fullscreen (Win+Shift+F)" })
 hl.bind("SUPER + CTRL + code:41", display_toggle(1), { description = "Maximize with bar (Win+Ctrl+F)" })

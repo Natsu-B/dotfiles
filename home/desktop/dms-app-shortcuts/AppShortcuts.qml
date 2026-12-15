@@ -28,6 +28,8 @@ PluginComponent {
             widget: modelData
             allWindows: root.allWindows
             activateSlot: index => root.activate(index)
+            handleWindows: CompositorService.isHyprland
+            activateWindow: window => root.activateWindow(window)
         }
     }
 
@@ -52,6 +54,10 @@ PluginComponent {
                 Quickshell.execDetached([AppCommands.focus, "--app", app.aliases.join(",")]);
             return "APP_LAUNCHED";
         }
+        return root.activateWindow(window);
+    }
+
+    function activateWindow(window) {
         // Repeated shortcuts cycle windows within the same app. A single
         // window stays visible rather than toggling its minimized state.
         if (CompositorService.isHyprland) {

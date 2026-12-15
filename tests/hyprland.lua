@@ -12,6 +12,7 @@ io.open = function(path, mode)
     end
     return realOpen(path, mode)
 end
+local events, rules = {}, {}
 local commands = {}
 for _, name in ipairs({'launcher','windowSwitcher','snapAssist','cheatsheet','keyboard','clipboard','clipboardPrivacy','clipboardClear','terminal','fileManager','lock','dms','logout','restartShell'}) do
     commands[name] = name
@@ -24,7 +25,10 @@ local function dispatcher(name)
     return function(arg) return { dispatcher = name, argument = arg } end
 end
 hl = {
-    on = function(name, callback) assert(name == 'hyprland.start'); startup = callback end,
+    on = function(name, callback)
+        events[name] = callback
+        if name == 'hyprland.start' then startup = callback end
+    end,
     get_active_monitor = function() return monitors[1] end,
     get_active_window = function() return activeWindow end,
     get_windows = function() return windows end,
@@ -59,7 +63,9 @@ hl = {
     end, monitor = function(_) end,
     device = function(options) devices[options.name] = options end,
     notification = { create = function(options) notices[#notices+1] = options.text end },
-    animation = function(_) end, window_rule = function(_) end,
+    animation = function(_) end, window_rule = function(rule)
+        if rule.name then rules[rule.name] = rule end
+    end,
     layer_rule = function(_) end,
     dsp = { exec_cmd = dispatcher('exec'), focus = dispatcher('focus'), window = {},
         workspace = { toggle_special = dispatcher('toggle_special') } },
@@ -70,53 +76,52 @@ hl = {
         count = count + 1
     end,
 }
-for _, name in ipairs({'close','fullscreen','fullscreen_state','float','move','drag','resize'}) do
+for _, name in ipairs({'close','fullscreen','fullscreen_state','float','move','drag','resize','pin'}) do
     hl.dsp.window[name] = dispatcher(name)
 end
 require('hyprland')
 assert(misc and misc.focus_on_activate == true, 'Application activation must focus the requested window')
 startup() -- timer is not duplicated if startup follows an already-live monitor
-assert(count == 81, 'Expected 81 bindings, got ' .. count)
+assert(count == 80, 'Expected 80 bindings, got ' .. count)
+assert(not bindings['SUPER + CTRL + code:58'])
+local rule = rules['desktop-floating']
+assert(rule.float and rule.center and rule.match.float == false and rule.match.fullscreen == false)
+assert(rule.size == 'monitor_w*0.80 monitor_h*0.80')
+assert(input.follow_mouse == 1)
 local minimize = bindings['SUPER + code:58'].action
-minimize(); assert(#moves == 0) -- empty desktop
-activeWindow = {address='0x123', workspace={name='1'}}
-minimize(); assert(moves[1].workspace == 'special:minimized-123' and moves[1].follow == false)
-assert(moves[1].window == 'address:0x123')
--- A legacy/shared view must keep its other windows visible.
-activeWindow.workspace.name = 'special:minimized'
-monitors[1].active_special_workspace = {name='special:minimized'}
-minimize(); assert(moves[2].workspace == 'special:minimized-123' and #specialToggles == 0)
--- Calling back a single minimized window and minimizing again closes only it.
-activeWindow.workspace.name = 'special:minimized-123'
-monitors[1].active_special_workspace = {name='special:minimized-123'}
-minimize(); assert(#moves == 2 and specialToggles[1] == 'minimized-123')
-activeWindow = {address='0x456', workspace={name='1'}}
-monitors[1].active_special_workspace = {name='special:other'}
-minimize(); assert(moves[3].workspace == 'special:minimized-456' and #specialToggles == 1)
-monitors[1].active_special_workspace = nil
-windows = {
-    {address='0x123', workspace={name='special:minimized-123'}},
-    {address='0x456', workspace={name='special:minimized-456'}},
-    {address='0x789', workspace={name='1'}},
-    {address='0xabc', workspace={name='special:other'}},
-    {address='0xdef', workspace={name='special:minimized'}},
-}
-local showMinimized = bindings['SUPER + CTRL + code:58'].action
-showMinimized()
-assert(#moves == 5 and moves[4].window == 'address:0x123' and moves[5].window == 'address:0x456')
-assert(moves[4].workspace == 'special:minimized' and not moves[4].follow)
-assert(specialToggles[2] == 'minimized')
-monitors[1].active_special_workspace = {name='special:minimized'}
-showMinimized(); assert(#moves == 5 and specialToggles[3] == 'minimized')
--- A newly opened window can join an individual revealed workspace. Keep it.
-activeWindow = {address='0x123', workspace={name='special:minimized-123'}}
-windows = {activeWindow, {address='0x456', workspace={name='special:minimized-123'}},
-    {address='0x789', workspace={name='special:minimized-123-1'}}}
-monitors[1].active_special_workspace = {name='special:minimized-123'}
-minimize()
-assert(#moves == 6 and moves[6].workspace == 'special:minimized-123-2')
-assert(moves[6].window == 'address:0x123' and #specialToggles == 3)
-monitors[1].active_special_workspace = nil
+minimize(); assert(#moves == 0)
+monitors[1].active_workspace = {id=1, name='1'}
+local first = {address='0x123', mapped=true, workspace={name='1'}}
+local second = {address='0x456', mapped=true, workspace={name='1'}}
+for i, w in ipairs({first, second}) do
+    activeWindow = w
+    minimize()
+    assert(moves[i].workspace == 'special:minimized' and moves[i].follow == false)
+    assert(moves[i].window == 'address:' .. w.address)
+    w.workspace = {name='special:minimized'}
+end
+minimize(); assert(#moves == 2)
+events['window.urgent'](first)
+assert(#moves == 3 and moves[3].workspace == 1 and moves[3].window == 'address:0x123')
+events['window.urgent']({mapped=true, workspace={name='special:other'}})
+assert(#moves == 3 and #specialToggles == 0)
+monitors[1].active_workspace = {id=-42, name='work'}
+events['window.urgent'](second)
+assert(moves[4].workspace == 'name:work' and moves[4].window == 'address:0x456')
+events['window.close'](first)
+local screen = {width=2880, height=1800, scale=1.5, transform=0, x=0, y=0}
+activeWindow = {address='0x987', floating=true, fullscreen=0, workspace={id=1}, monitor=screen,
+    size={x=1536,y=960}, at={x=192,y=120}}
+events['window.open'](activeWindow)
+assert(#moves == 4) -- first window stays centered
+windows = {{address='0x321', floating=true, mapped=true, workspace={id=1}, at={x=192,y=120}}}
+events['window.open'](activeWindow)
+assert(#moves == 5 and moves[5].x == 220 and moves[5].y == 148)
+activeWindow.size = {x=500,y=300}
+activeWindow.at = {x=192,y=120}
+events['window.open'](activeWindow)
+assert(#moves == 5) -- native dialog
+windows = {}
 local touchpad = 'syna8022:00-06cb:ce67-touchpad'
 assert(input.touchpad.disable_while_typing)
 assert(devices[touchpad].enabled == false)
@@ -225,4 +230,4 @@ move(-1920,100,3) -- unlocking in the corner must not open the switcher
 move(-1800,200,3); move(-1920,100,4)
 for _, command in ipairs(executions) do assert(command == 'windowSwitcher') end
 io.open, os.getenv = realOpen, realGetenv
-print('Lua: 81 bindings, maximize/fullscreen, snap assist, numbered apps, workspace shortcuts, input and hot corner verified')
+print('Lua: 80 bindings, maximize/fullscreen, snap assist, numbered apps, workspace shortcuts, input and hot corner verified')

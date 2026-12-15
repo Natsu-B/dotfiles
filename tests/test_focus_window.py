@@ -71,6 +71,21 @@ class FocusTests(unittest.TestCase):
         self.activate()
         self.assertTrue(self.target['floating'])
 
+    def test_shared_storage_restores_only_requested_window(self):
+        for w in self.windows:
+            w.update(floating=True, workspace=dict(id=-98, name='special:minimized'))
+        untouched = copy.deepcopy(self.cover)
+        self.assertTrue(self.activate())
+        self.assertEqual(self.cover, untouched)
+        self.assertEqual(self.target['workspace']['id'], 1)
+        self.assertTrue(all(options['window'] == 'address:0x123' for _, options in self.calls))
+
+    def test_failed_move_never_focuses_storage(self):
+        self.target['workspace'] = dict(id=-98, name='special:minimized')
+        with patch.object(focus, 'query', self.query), patch.object(focus, 'dispatch') as dispatch:
+            self.assertFalse(focus.reveal('0x123'))
+        dispatch.assert_called_once_with('window.move', window='address:0x123', workspace=1, follow=False)
+
     def test_minimized_target_returns_to_ordinary_workspace_and_closes_overlay(self):
         self.target['workspace'] = dict(id=-95, name='special:minimized-123')
         self.monitor['specialWorkspace'] = dict(id=-95, name='special:minimized-123')

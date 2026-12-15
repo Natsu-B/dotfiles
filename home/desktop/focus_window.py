@@ -49,11 +49,12 @@ def reveal(address):
     # Minimization is storage, not a permanent overlay. Restore just this window
     # to its monitor's ordinary workspace before selecting it.
     if target['workspace']['name'].startswith('special:minimized'):
-        workspace = monitor['activeWorkspace']['id']
+        destination = monitor['activeWorkspace']
+        workspace = destination['id'] if destination['id'] > 0 else 'name:' + destination['name']
         dispatch('window.move', window=selector, workspace=workspace, follow=False)
         target = next((w for w in query('clients') if w['address'] == address and w.get('mapped')), None)
-        if not target:
-            return False
+        if not target or target['workspace']['id'] != destination['id']:
+            return False  # Never focus a client that failed to leave storage.
         # Moving the last client can close the special workspace automatically.
         # Check its current state before toggling, or we could reopen it.
         monitor = next((m for m in query('monitors') if m['id'] == target['monitor']), None)

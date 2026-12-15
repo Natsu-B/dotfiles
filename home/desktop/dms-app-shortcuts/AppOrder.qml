@@ -9,6 +9,8 @@ QtObject {
     required property var widget
     required property var allWindows
     required property var activateSlot
+    required property bool handleWindows
+    required property var activateWindow
 
     property Binding showPinnedApps: Binding {
         target: root.widget
@@ -63,13 +65,23 @@ QtObject {
 
             MouseArea {
                 anchors.fill: parent
-                visible: app.idle
-                enabled: app.idle
+                visible: app.idle || root.handleWindows
                 cursorShape: Qt.PointingHandCursor
-                acceptedButtons: Qt.LeftButton | Qt.RightButton | Qt.MiddleButton
+                acceptedButtons: app.idle ? (Qt.LeftButton | Qt.RightButton | Qt.MiddleButton) : Qt.LeftButton
                 onClicked: mouse => {
-                    if (mouse.button === Qt.LeftButton)
+                    if (mouse.button !== Qt.LeftButton)
+                        return;
+                    if (app.idle) {
                         root.activateSlot(app.slot);
+                        return;
+                    }
+                    // Use the clicked delegate, including apps beyond Win+0.
+                    const item = app.appItem;
+                    const window = item.isGrouped
+                        ? AppIndex.nextWindow(Array.from(item.groupData?.windows || []).map(w => w.toplevel).filter(Boolean))
+                        : item.toplevelObject;
+                    if (window)
+                        root.activateWindow(window);
                 }
             }
         }
