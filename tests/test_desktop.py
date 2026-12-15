@@ -139,6 +139,7 @@ class KeyboardTests(unittest.TestCase):
         for name in ('qwerty', 'dvorak'):
             p = keys.profile(name)
             self.assertEqual(p['keymap'][0]['remap']['F15-M'], 'MUHENKAN')
+            self.assertEqual(p['keymap'][0]['remap']['F15-COMMA'], 'HENKAN')
             desktop = p['keymap'][-1]['remap']
             self.assertEqual(desktop['F14-COMMA'], 'HENKAN')
             for modifier in ('Shift', 'Ctrl', 'Alt'):
@@ -395,7 +396,7 @@ class ConfigTests(unittest.TestCase):
         home = (DESKTOP / 'default.nix').read_text()
         self.assertIn('target = "graphical-session.target";', nixos)
         self.assertIn('ConditionEnvironment =', nixos)
-        self.assertIn('"XDG_CURRENT_DESKTOP=Hyprland"', nixos)
+        self.assertIn('"|XDG_CURRENT_DESKTOP=Hyprland"', nixos)
         self.assertNotIn('Install.WantedBy = [ target ];', home)
         self.assertGreaterEqual(home.count('Install.WantedBy = [ "graphical-session.target" ];'), 3)
 

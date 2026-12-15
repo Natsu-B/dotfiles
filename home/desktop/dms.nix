@@ -148,13 +148,15 @@ in
     run ${configure}/bin/desktop-dms-config
   '';
 
-  xdg.configFile = {
+  xdg.configFile = (import ./labwc.nix { inherit pkgs commands; }) // {
     "DankMaterialShell/plugins/dotfilesAppShortcuts/plugin.json".source = ./dms-app-shortcuts/plugin.json;
     "DankMaterialShell/plugins/dotfilesAppShortcuts/AppShortcuts.qml".source = ./dms-app-shortcuts/AppShortcuts.qml;
     "DankMaterialShell/plugins/dotfilesAppShortcuts/AppIndex.js".source = ./dms-app-shortcuts/AppIndex.js;
     "DankMaterialShell/plugins/dotfilesAppShortcuts/AppOrder.qml".source = ./dms-app-shortcuts/AppOrder.qml;
     "DankMaterialShell/plugins/dotfilesAppShortcuts/AppCommands.js".source = "${pkgs.writeTextDir "AppCommands.js" ''
       .pragma library
+      var picker = ${builtins.toJSON commands.windowSwitcher};
+      var wtype = ${builtins.toJSON "${pkgs.wtype}/bin/wtype"};
       var focus = ${builtins.toJSON "${focusWindow}/bin/desktop-focus-window"};
       var launch = ${builtins.toJSON {
         "google-chrome" = [ "${pkgs.uwsm}/bin/uwsm" "app" "--" "${pkgs.google-chrome}/bin/google-chrome" ];
