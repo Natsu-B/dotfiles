@@ -1,43 +1,26 @@
 --- a/src/event_handler.rs
 +++ b/src/event_handler.rs
-@@ -187,6 +187,37 @@
-         config: &Config,
-         wmclient: &mut WMClient,
-     ) -> Result<bool, Box<dyn Error>> {
-+        // Resolve a pending SandS tap before the desktop modifier goes up.
-+        // Keep an interrupted Space held as Shift; it must not open the launcher.
-+        if key == Key::KEY_F14 && value == RELEASE && config.virtual_modifiers.contains(&key) {
-+            let tap = self.multi_purpose_keys.get_mut(&Key::KEY_SPACE).and_then(|state| {
-+                if matches!(state.state, MultiPurposeKeyStateEnum::TapPreferred | MultiPurposeKeyStateEnum::HoldPreferred) {
-+                    state.state = MultiPurposeKeyStateEnum::TapChosen;
-+                    Some(state.press_and_release(device, &state.tap))
-+                } else {
-+                    None
-+                }
-+            });
-+            if let Some(events) = tap {
-+                for event in events {
-+                    match event {
-+                        Event::KeyEvent(tap_device, tap_event) => {
-+                            self.on_key_event(tap_event.key, tap_event.value(), &tap_device, config, wmclient)?;
-+                        }
-+                        Event::ByPass(tap_event) => {
-+                            let tap_key = tap_event.key;
-+                            let tap_value = tap_event.value();
-+                            if MODIFIER_KEYS.contains(&tap_key) || config.virtual_modifiers.contains(&tap_key) {
-+                                self.update_modifier(tap_key, tap_value);
+@@ -458,3 +458,19 @@
+                 if !self.multi_purpose_keys.is_empty() {
+-                    events = self.flush_timeout_keys(device, events)
++                    events = self.flush_timeout_keys(device, events);
++                    // Resolve a pending SandS tap while Henkan is still active.
++                    // Use the normal keymap path for both KeyEvent and ByPass.
++                    if config.virtual_modifiers.contains(&Key::KEY_F14)
++                        && matches!(events.as_slice(), [Event::KeyEvent(_, ev)]
++                            if ev.key == Key::KEY_F14 && ev.value == KeyValue::Release)
++                    {
++                        if let Some(space) = self.multi_purpose_keys.get_mut(&Key::KEY_SPACE) {
++                            if matches!(
++                                space.state,
++                                MultiPurposeKeyStateEnum::TapPreferred | MultiPurposeKeyStateEnum::HoldPreferred
++                            ) {
++                                space.state = MultiPurposeKeyStateEnum::TapChosen;
++                                events.splice(..0, space.press_and_release(device, &space.tap));
 +                            }
-+                            self.send_key(&tap_key, tap_value);
 +                        }
-+                        _ => unreachable!(),
 +                    }
-+                }
-+            }
-+        }
-+
-         let mod_trigger = config.virtual_modifiers.contains(&key) || MODIFIER_KEYS.contains(&key);
-         // Apply keymap
-         let mut matched = false;
+                 };
 --- a/src/tests/tests_virtual_modifier.rs
 +++ b/src/tests/tests_virtual_modifier.rs
 @@ -229,3 +229,78 @@
