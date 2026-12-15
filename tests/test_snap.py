@@ -57,6 +57,18 @@ class SnapTests(unittest.TestCase):
             snap.snap(direction)
         return selection
 
+    def test_switcher_passes_only_selected_address_to_focus_helper(self):
+        self.target['workspace']['name'] = 'special:minimized'
+        with patch.object(snap, 'query', self.query), patch.object(snap, 'choose') as choose, \
+             patch.object(snap.sp, 'run') as run:
+            choose.return_value = None
+            snap.switch_window()
+            run.assert_not_called()
+            choose.return_value = self.target['address']
+            snap.switch_window()
+            self.assertIn(self.target, choose.call_args.args[0])
+            run.assert_called_once_with(['desktop-focus-window', '--address', '0x456'], check=True)
+
     def test_normal_maximized_and_fullscreen_choose_opposite_half(self):
         for mode in (0, 1, 2):
             for direction, opposite in snap.OPPOSITE.items():

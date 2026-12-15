@@ -29,5 +29,12 @@ hl.animation({ leaf = "workspaces", enabled = true, speed = 4, bezier = "default
 hl.layer_rule({ match = { namespace = "^dms:.*" }, no_anim = true, blur = false, blur_popups = false })
 hl.layer_rule({ match = { namespace = "^dms:(keybinds|workspace-overview)$" }, blur = true, ignore_alpha = 0.1 })
 hl.window_rule({ match = { class = "^com.danklinux.dms$" }, no_blur = true })
--- Dialogs used during conferencing/settings should not consume a tiled column.
+-- Apply initial geometry only to windows that would otherwise tile.
+-- Popups and native floating dialogs keep their requested dimensions.
+hl.window_rule({
+    name = "desktop-floating",
+    match = { float = false, fullscreen = false, class = ".+" },
+    float = true, center = true, size = "monitor_w*0.80 monitor_h*0.80",
+})
+-- Keep the Zoom fallback for conference windows.
 hl.window_rule({ match = { class = "^(zoom|Zoom)$" }, float = true })

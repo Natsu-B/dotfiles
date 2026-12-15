@@ -67,8 +67,6 @@ let
     runtimeInputs = [ dms ];
     text = ''exec dms ipc call spotlight toggle'';
   };
-  # Rofi's native Wayland window mode tracks all toplevels and activates the
-  # selected existing window, including hidden special workspaces.
   rofiWithOutsideClick = pkgs.rofi.override {
     rofi-unwrapped = pkgs.rofi-unwrapped.overrideAttrs (old: {
       patches = (old.patches or []) ++ [ ./rofi-click-to-exit.patch ];
@@ -76,12 +74,16 @@ let
   };
   windowSwitcher = pkgs.writeShellApplication {
     name = "desktop-window-switcher";
-    runtimeInputs = [ rofiWithOutsideClick ];
-    text = ''exec rofi -show window -modi window -click-to-exit -display-window '起動中のアプリ' -me-select-entry "" -me-accept-entry MousePrimary -theme-str 'entry { placeholder: "起動中のアプリを検索"; }' "$@"'';
+    runtimeInputs = [ rofiWithOutsideClick snapAssist ];
+    text = ''
+      if [[ "''${XDG_CURRENT_DESKTOP:-}" == Hyprland ]]; then
+        exec desktop-snap-assist switch
+      fi
+      exec rofi -show window -modi window -click-to-exit -display-window '起動中のアプリ' -me-select-entry "" -me-accept-entry MousePrimary -theme-str 'entry { placeholder: "起動中のアプリを検索"; }' "$@"'';
   };
   snapAssist = pkgs.writeShellApplication {
     name = "desktop-snap-assist";
-    runtimeInputs = [ pkgs.python3 pkgs.hyprland rofiWithOutsideClick ];
+    runtimeInputs = [ pkgs.python3 pkgs.hyprland rofiWithOutsideClick focusWindow ];
     text = ''exec python3 ${./snap.py} "$@"'';
   };
   focusWindow = pkgs.writeShellApplication {
