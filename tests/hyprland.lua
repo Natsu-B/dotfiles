@@ -109,6 +109,19 @@ monitors[1].active_workspace = {id=-42, name='work'}
 events['window.urgent'](second)
 assert(moves[4].workspace == 'name:work' and moves[4].window == 'address:0x456')
 events['window.close'](first)
+local screen = {width=2880, height=1800, scale=1.5, transform=0, x=0, y=0}
+activeWindow = {address='0x987', floating=true, fullscreen=0, workspace={id=1}, monitor=screen,
+    size={x=1536,y=960}, at={x=192,y=120}}
+events['window.open'](activeWindow)
+assert(#moves == 4) -- first window stays centered
+windows = {{address='0x321', floating=true, mapped=true, workspace={id=1}, at={x=192,y=120}}}
+events['window.open'](activeWindow)
+assert(#moves == 5 and moves[5].x == 220 and moves[5].y == 148)
+activeWindow.size = {x=500,y=300}
+activeWindow.at = {x=192,y=120}
+events['window.open'](activeWindow)
+assert(#moves == 5) -- native dialog
+windows = {}
 local touchpad = 'syna8022:00-06cb:ce67-touchpad'
 assert(input.touchpad.disable_while_typing)
 assert(devices[touchpad].enabled == false)
