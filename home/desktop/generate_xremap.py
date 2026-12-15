@@ -75,6 +75,7 @@ def profile(name):
         'F15-J': 'Left', 'F15-L': 'Right', 'F15-I': 'Up', 'F15-K': 'Down',
         'F15-SEMICOLON': 'Enter', 'F15-O': 'Delete', 'F15-P': 'Backspace',
         'F15-H': 'Tab', 'F15-U': JAPANESE_TOGGLE,
+        'F15-COMMA': 'HENKAN',
         'F15-M': 'MUHENKAN',  # IME off / Eisu (configured in Fcitx5)
         **{f'F15-{n}': n for n in '1234567890'},
     }

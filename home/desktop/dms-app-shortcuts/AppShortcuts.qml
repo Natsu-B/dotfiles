@@ -2,6 +2,7 @@ import Quickshell
 import Quickshell.Io
 import Quickshell.Hyprland
 import Quickshell.Wayland
+import QtQml
 import QtQml.Models
 import qs.Modules.Plugins
 import qs.Services
@@ -60,16 +61,76 @@ PluginComponent {
                 return "APP_WINDOW_UNAVAILABLE";
             Quickshell.execDetached([AppCommands.focus, "--address", address]);
         } else {
-            CompositorService.activateToplevel(window);
+            if (window.minimized)
+                window.minimized = false;
+            window.activate();
         }
         return "APP_ACTIVATION_REQUESTED";
     }
 
+    // Rofi activates an existing toplevel. Wait for Wayland focus delivery
+    // before asking labwc to snap the other half. Never send text or titles.
+    Process {
+        id: picker
+        command: [AppCommands.picker]
+        property var original
+        property string edgeKey
+        onExited: (code, status) => {
+            if (code === 0 && status === 0 && original) {
+                settle.attempts = 0;
+                settle.start();
+            }
+        }
+    }
+    Timer {
+        id: settle
+        interval: 30
+        repeat: true
+        property int attempts: 0
+        onTriggered: {
+            const selected = ToplevelManager.activeToplevel;
+            if (!picker.original || ++attempts > 15) {
+                stop();
+            } else if (selected && selected !== picker.original && selected.activated) {
+                stop();
+                Quickshell.execDetached([AppCommands.wtype, "-k", picker.edgeKey]);
+            }
+        }
+    }
+
+    // Remember only the windows exposed by this toggle. Ignore closed windows.
+    property var previewWindows: []
     IpcHandler {
         target: "dotfiles-apps"
 
         function activate(index: int): string {
             return root.activate(index);
+        }
+
+        function pair(key: string): string {
+            if (Quickshell.env("XDG_CURRENT_DESKTOP") !== "labwc" ||
+                    !["F31", "F32", "F33", "F34"].includes(key) || picker.running)
+                return "SKIPPED";
+            settle.stop();
+            picker.original = ToplevelManager.activeToplevel;
+            picker.edgeKey = key;
+            picker.running = true;
+            return "PICKING";
+        }
+
+        function toggleMinimized(): string {
+            const windows = Array.from(root.allWindows);
+            const previous = root.previewWindows.filter(w => w && windows.includes(w) && !w.minimized);
+            if (previous.length) {
+                root.previewWindows = [];
+                for (const w of previous)
+                    w.minimized = true;
+                return "HIDDEN";
+            }
+            root.previewWindows = windows.filter(w => w.minimized);
+            for (const w of root.previewWindows)
+                w.minimized = false;
+            return "SHOWN";
         }
 
         function list(): string {

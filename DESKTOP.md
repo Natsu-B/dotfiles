@@ -1,4 +1,21 @@
-# Hyprland + DankMaterialShell
+# Hyprland / labwc + DankMaterialShell
+
+## labwc を試す
+
+設定反映後にログアウトし、GDM でユーザーを選んで歯車から **labwc (DMS)** を選ぶ。
+GDM は前回の選択を記憶する場合がある。戻す場合は同じ画面で Hyprland (UWSM) を選ぶ。
+下記の Hyprland 設定と DMS バー、アプリ順、IME、クリップボードを共有する。
+
+- labwc は通常の重ね合わせ表示で、ワークスペースは1つ。Win+数字はアプリ専用。
+  1〜6 は Chrome、kitty、VS Code、ChatGPT、Discord、Slack。7〜9 と 0 はバーの7〜10番目。
+- Win+M は標準の最小化、Win+F は最大化、Win+Shift+M はログアウト。
+- Win+Shift+矢印で半画面に寄せ、一覧から相手を選ぶ。Esc で1枚だけ配置する。
+  選択後のフォーカスを確認してから wtype で内部用の F31〜F34 を送る。
+- Win+矢印は対応する辺にスナップしたウィンドウを優先し、該当がなければ前後に切り替える。
+  自由配置したウィンドウの座標による方向検索には対応していない。
+- Win+Space はランチャー、Win+Tab はウィンドウ一覧、Win+V は履歴、Win+Enter は kitty。
+  Win+F1 はキー一覧、F2 と F3 は Win と併用して配列とタッチパッドを切り替える。
+  タッチパッドはログイン時に無効に戻る。
 
 ## 構成
 
@@ -10,7 +27,7 @@ Hyprland と画面共有 portal はともに stable のパッケージを使う�
 GDM の既定は Hyprland (UWSM)、GNOME は復旧用として維持する。
 バー、アプリ・Action 検索、通知、音声、ネットワーク、Bluetooth、ディスプレイ設定、
 壁紙、電源メニューを DMS にまとめる。Waybar / mako / hyprpaper / hyprpolkitagent
-の個別サービスは起動しない。DMS / clipboard / hypridle は `graphical-session.target` から起動し、`XDG_CURRENT_DESKTOP=Hyprland` の条件で GNOME では起動しない。停止・セッション判定には実際の UWSM target `wayland-session@hyprland.desktop.target` を使う。UWSM target は `graphical-session.target` より前なので、そこから DMS を直接 WantedBy にすると ordering cycle になる。
+の個別サービスは起動しない。DMS / clipboard / hypridle は `graphical-session.target` から起動し、Hyprland と labwc のみを対象にする。停止・セッション判定には `wayland-session@hyprland.desktop.target` または `wayland-session@labwc.target` を使う。UWSM target は `graphical-session.target` より前なので、そこから DMS を直接 WantedBy にすると ordering cycle になる。
 
 例外として、機密性に関わる部分は既存の実装を維持する。
 Win+V の履歴は cliphist + Rofi、実際の画面ロックは hyprlock。
@@ -230,7 +247,7 @@ DMS の標準 binds も読み込まない。Win+V、SandS、配列切替との�
 
 ## キーボード
 
-XKB は GNOME / Hyprland / Fcitx5 とも **jp 固定**。
+XKB は GNOME / Hyprland / labwc / Fcitx5 とも **jp 固定**。
 独自 Dvorak の通常入力と Shift 入力だけを xremap の `exact_match: true` で変換する。
 Ctrl / Alt / Win 付きは JIS/QWERTY の物理位置のまま。DMS や GNOME の GUI から
 XKB を us(dvp) に変えると二重変換になるため、切替には変換+F2 / Win+F2 を使う。
@@ -241,8 +258,8 @@ CapsLock / 半角全角は従来どおり xremap の `CODE_93` で日本語モ�
 無変換+I/J/K/L は上下左右、+; は Enter、+O は Delete、+P は Backspace、
 +H は Tab、+U は日本語入力切替、+数字列は数字。
 無変換+物理 M は `MUHENKAN`（英数・IME OFF）を送信する。
-変換+物理 , は `HENKAN`（かな・IME ON）を送信する。
-Fcitx5 側で Henkan を有効化、Muhenkan を無効化キーに割り当てる必要がある。
+無変換+物理 , と変換+物理 , は `HENKAN`（かな・IME ON）を送信する。
+Home Manager が Fcitx5 の有効化・無効化キーに Henkan と Muhenkan を追加する。
 QWERTY モードでも SandS、日本語切替、無変換・変換レイヤーを使える。
 
 変換は主にウィンドウ操作用（物理 , はかな入力）。以下はすべて物理 QWERTY の位置で、Win キーを押さずに使える。
@@ -775,7 +792,7 @@ DMS の標準 binds も読み込まない。Win+V、SandS、配列切替との�
 
 ## キーボード
 
-XKB は GNOME / Hyprland / Fcitx5 とも **jp 固定**。
+XKB は GNOME / Hyprland / labwc / Fcitx5 とも **jp 固定**。
 独自 Dvorak の通常入力と Shift 入力だけを xremap の `exact_match: true` で変換する。
 Ctrl / Alt / Win 付きは JIS/QWERTY の物理位置のまま。DMS や GNOME の GUI から
 XKB を us(dvp) に変えると二重変換になるため、切替には変換+F2 / Win+F2 を使う。
@@ -786,8 +803,8 @@ CapsLock / 半角全角は従来どおり xremap の `CODE_93` で日本語モ�
 無変換+I/J/K/L は上下左右、+; は Enter、+O は Delete、+P は Backspace、
 +H は Tab、+U は日本語入力切替、+数字列は数字。
 無変換+物理 M は `MUHENKAN`（英数・IME OFF）を送信する。
-変換+物理 , は `HENKAN`（かな・IME ON）を送信する。
-Fcitx5 側で Henkan を有効化、Muhenkan を無効化キーに割り当てる必要がある。
+無変換+物理 , と変換+物理 , は `HENKAN`（かな・IME ON）を送信する。
+Home Manager が Fcitx5 の有効化・無効化キーに Henkan と Muhenkan を追加する。
 QWERTY モードでも SandS、日本語切替、無変換・変換レイヤーを使える。
 
 変換は主にウィンドウ操作用（物理 , はかな入力）。以下はすべて物理 QWERTY の位置で、Win キーを押さずに使える。
