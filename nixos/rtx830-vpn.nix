@@ -1,9 +1,24 @@
 { pkgs, ... }:
 let
-  # L2TP/IPsec needs IKEv1. Nixpkgs strongSwan 6.1 builds without it by default.
-  # Limit this custom build to the RTX830 NetworkManager plugin.
+  # L2TP/IPsec needs IKEv1. The pinned strongSwan 6.1.0 is affected by
+  # CVE-2026-132821 and CVE-2026-132816 when IKEv1 support is enabled.
+  # Temporarily use 6.2.0 only for this VPN; keep the existing IKEv1 support.
   strongswanIkev1 = pkgs.strongswan.overrideAttrs (old: {
-    configureFlags = (old.configureFlags or [ ]) ++ [ "--enable-ikev1" ];
+    version = "6.2.0";
+    src = pkgs.fetchFromGitHub {
+      owner = "strongswan";
+      repo = "strongswan";
+      tag = "6.2.0";
+      # From nixpkgs 5f9d1f822b7bc6a69943f2de75118a7ca4aa5e17.
+      hash = "sha256-kcjUnXKk5xGBbWsRpzM1kzKPeCZqWrppYtzDaDuQG0k=";
+    };
+    # 6.2.0 removed these plugins; keep the remaining pinned build settings.
+    configureFlags = builtins.filter (flag: !(builtins.elem flag [
+      "--enable-af-alg" "--disable-af-alg"
+      "--enable-padlock" "--disable-padlock"
+      "--enable-keychain" "--disable-keychain"
+      "--enable-tnc-ifmap" "--disable-tnc-ifmap"
+    ])) (old.configureFlags or [ ]) ++ [ "--enable-ikev1" ];
   });
 
   # NixOS 26.05 pins the vulnerable 1.52.0 release. Upstream 1.52.6 fixes
