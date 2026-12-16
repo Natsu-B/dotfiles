@@ -194,7 +194,7 @@ class MigrationTests(unittest.TestCase):
 
     def test_dms_uses_upstream_systemd_service(self):
         text = (ROOT / 'nixos/desktop.nix').read_text()
-        self.assertIn('programs.dms-shell', text)
+        self.assertIn('programs.dux-shell', text)
         self.assertIn('systemd = {', text)
         self.assertIn('enable = true;', text)
         self.assertIn('target = "graphical-session.target";', text)

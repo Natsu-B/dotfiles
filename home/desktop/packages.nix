@@ -61,7 +61,7 @@ let
     runtimeInputs = [ pkgs.python3 pkgs.hyprland pkgs.rofi ];
     text = ''exec python3 ${./cheatsheet.py}'';
   };
-  dms = unstable.dms-shell;
+  dms = unstable.dux-shell;
   launcher = pkgs.writeShellApplication {
     name = "desktop-launcher";
     runtimeInputs = [ dms ];

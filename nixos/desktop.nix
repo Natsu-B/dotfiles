@@ -45,7 +45,7 @@
   # for the Hyprland session, so DMS stays out of the GNOME fallback.
   programs.dms-shell = {
     enable = true;
-    package = unstable.dms-shell;
+    package = unstable.dux-shell;
     quickshell.package = unstable.quickshell;
     systemd = {
       enable = true;

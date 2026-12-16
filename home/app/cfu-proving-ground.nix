@@ -24,11 +24,11 @@ let
   displayGcc = pkgs.writeShellScriptBin "gcc" ''
     exec ${pkgs.gcc}/bin/gcc \
       -I${pkgs.cairo.dev}/include \
-      -I${pkgs.xorg.libX11.dev}/include \
+      -I${pkgs.libx11.dev}/include \
       -L${pkgs.cairo.out}/lib \
-      -L${pkgs.xorg.libX11.out}/lib \
+      -L${pkgs.libx11.out}/lib \
       -Wl,-rpath,${pkgs.cairo.out}/lib \
-      -Wl,-rpath,${pkgs.xorg.libX11.out}/lib \
+      -Wl,-rpath,${pkgs.libx11.out}/lib \
       "$@"
   '';
 in
