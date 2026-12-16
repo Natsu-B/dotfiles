@@ -1,4 +1,4 @@
-"""Snap a window to a screen edge and choose a companion using Hyprland's Lua IPC."""
+"""Manage two to four floating panes and restore space after Win+M."""
 import argparse
 import configparser
 import fcntl
@@ -7,6 +7,7 @@ import os
 from pathlib import Path
 import subprocess as sp
 import sys
+import tempfile
 
 
 OPPOSITE = {'left': 'right', 'right': 'left', 'up': 'down', 'down': 'up'}
@@ -37,7 +38,7 @@ def dispatch(method, **options):
         raise RuntimeError(result.stdout.strip() or result.stderr.strip())
 
 
-def halves(monitor, direction, border):
+def work_area(monitor):
     width, height = monitor['width'], monitor['height']
     if monitor.get('transform', 0) % 2:
         width, height = height, width
@@ -45,17 +46,115 @@ def halves(monitor, direction, border):
     left, top, right, bottom = monitor['reserved']
     x, y = monitor['x'] + left, monitor['y'] + top
     width, height = width - left - right, height - top - bottom
-    if direction in ('left', 'right'):
-        cut = width // 2
-        first, second = (x, y, cut, height), (x + cut, y, width - cut, height)
+    return x, y, width, height
+
+
+def rectangle(monitor, slot, border):
+    # Split the outer rectangle first, including the odd pixel in the
+    # right/bottom pane. Inset borders only once, even for a quarter.
+    x, y, width, height = work_area(monitor)
+    for edge in slot.split('/'):
+        if edge in ('left', 'right'):
+            cut = width // 2
+            if edge == 'right':
+                x, width = x + cut, width - cut
+            else:
+                width = cut
+        else:
+            cut = height // 2
+            if edge == 'down':
+                y, height = y + cut, height - cut
+            else:
+                height = cut
+    if min(width, height) <= 2 * border:
+        raise RuntimeError('The monitor has no usable space for this split')
+    return x + border, y + border, width - 2 * border, height - 2 * border
+
+
+def halves(monitor, direction, border):
+    return [rectangle(monitor, edge, border) for edge in (direction, OPPOSITE[direction])]
+
+
+def layout_path(monitor, workspace):
+    return Path(os.environ['XDG_RUNTIME_DIR']) / f'dotfiles-split-{monitor}-{workspace}.json'
+
+
+def save_layout(path, panes):
+    # No titles or application data. The address alone may be reused.
+    data = {slot: [w['address'], w.get('pid')] for slot, w in panes.items()}
+    with tempfile.NamedTemporaryFile('w', dir=path.parent, delete=False) as f:
+        json.dump([os.getenv('HYPRLAND_INSTANCE_SIGNATURE'), data], f)
+    Path(f.name).replace(path)
+
+
+def read_layout(path):
+    try:
+        session, data = json.loads(path.read_text())
+    except (FileNotFoundError, ValueError, TypeError):
+        return {}
+    return data if session == os.getenv('HYPRLAND_INSTANCE_SIGNATURE') and isinstance(data, dict) else {}
+
+
+def members(layout, clients, monitor, workspace):
+    live = {(w['address'], w.get('pid')): w for w in clients
+            if w.get('mapped') and not w.get('hidden') and w.get('floating')
+            and not w.get('pinned') and not w.get('grouped')
+            and w['monitor'] == monitor and w['workspace']['id'] == workspace}
+    return {slot: live[tuple(key)] for slot, key in layout.items() if tuple(key) in live}
+
+
+def collapse(panes):
+    # A missing half promotes its two children to full halves. A missing
+    # quarter promotes its sibling to the parent half.
+    roots = {slot.split('/')[0] for slot in panes}
+    if len(roots) == 1:
+        return {slot.split('/')[-1]: w for slot, w in panes.items()}
+    result = {}
+    for slot, w in panes.items():
+        parent, _, child = slot.partition('/')
+        if child and parent + '/' + OPPOSITE[child] not in panes:
+            slot = parent
+        result[slot] = w
+    return result
+
+
+def reflow(address, monitor_id, workspace):
+    path = layout_path(monitor_id, workspace)
+    layout = read_layout(path)
+    monitor = next((m for m in query('monitors') if m['id'] == monitor_id), None)
+    if not monitor or monitor['activeWorkspace']['id'] != workspace or monitor.get('specialWorkspace', {}).get('name'):
+        return
+    clients = query('clients')
+    removed = next((w for w in clients if w['address'] == address
+                    and w['workspace']['name'] == 'special:minimized'), None)
+    if not removed:
+        return
+    if [address, removed.get('pid')] in layout.values():
+        panes = members(layout, clients, monitor_id, workspace)
     else:
-        cut = height // 2
-        first, second = (x, y, width, cut), (x, y + cut, width, height - cut)
-    boxes = [tuple((bx + border, by + border, bw - 2 * border, bh - 2 * border))
-             for bx, by, bw, bh in (first, second)]
-    if any(box[2] <= 0 or box[3] <= 0 for box in boxes):
-        raise RuntimeError('The monitor has no usable space for two windows')
-    return boxes if direction in ('left', 'up') else boxes[::-1]
+        # With no active split, only expand an unambiguous last window.
+        remaining = [w for w in clients if w.get('mapped') and not w.get('hidden')
+                     and w['workspace']['id'] == workspace and w['monitor'] == monitor_id]
+        if len(remaining) != 1 or layout:
+            return
+        last = remaining[0]
+        if last.get('pinned') or last.get('fullscreen') or last.get('grouped'):
+            return
+        panes = {'last': last}
+    if len(panes) <= 1:
+        path.unlink(missing_ok=True)
+        if panes:
+            last = 'address:' + next(iter(panes.values()))['address']
+            dispatch('window.alter_zorder', window=last, mode='top')
+            dispatch('focus', window=last)
+            dispatch('window.fullscreen_state', window=last, internal=1, client=1, action='set')
+        return
+    border = query('getoption general:border_size')['int']
+    updated = collapse(panes)
+    for slot, w in updated.items():
+        if slot not in panes:
+            place(w, monitor['activeWorkspace'], rectangle(monitor, slot, border))
+    save_layout(path, updated)
 
 
 def place(window, workspace, box):
@@ -68,8 +167,7 @@ def place(window, workspace, box):
     if window['workspace']['id'] != workspace['id']:
         destination = workspace['id'] if workspace['id'] > 0 else 'name:' + workspace['name']
         dispatch('window.move', window=selector, workspace=destination, follow=False)
-    # Floating halves give exactly the selected pair space even with other tiled
-    # windows on the workspace. Win+Shift+Space returns each one to normal tiling.
+    # Keep unrelated floating and tiled windows at their existing positions.
     dispatch('window.float', window=selector, action='on')
     x, y, width, height = box
     dispatch('window.resize', window=selector, x=width, y=height, relative=False)
@@ -159,8 +257,22 @@ def snap(direction):
     if destination['name'].startswith('special:'):
         destination = monitor['activeWorkspace']
     workspace = destination['id']
-    own, companion = halves(monitor, direction, query('getoption general:border_size')['int'])
-    place(source, destination, own)
+    border = query('getoption general:border_size')['int']
+    path = layout_path(monitor['id'], workspace)
+    layout = read_layout(path)
+    panes = members(layout, query('clients'), monitor['id'], workspace)
+    slot = next((k for k, w in panes.items() if w['address'] == source['address']), None)
+    # A perpendicular split subdivides only the selected half. Other arrows
+    # retain the original whole-screen pair picker.
+    nested = (slot in OPPOSITE and direction not in (slot, OPPOSITE[slot])
+              and not source.get('fullscreen') and len(panes) == len(layout) >= 2)
+    prefix = slot + '/' if nested else ''
+    own_slot, other_slot = prefix + direction, prefix + OPPOSITE[direction]
+    own = rectangle(monitor, own_slot, border)
+    companion = rectangle(monitor, other_slot, border)
+    if not nested:
+        path.unlink(missing_ok=True)
+        place(source, destination, own)
     special = monitor.get('specialWorkspace', {}).get('name', '')
     if special and special == source['workspace']['name']:
         current = next((m for m in query('monitors') if m['id'] == monitor['id']), {})
@@ -170,10 +282,13 @@ def snap(direction):
                    check=True, capture_output=True, text=True)
     dispatch('focus', window='address:' + source['address'])
     windows = candidates(query('clients'), source['address'])
+    if nested:
+        occupied = {w['address'] for w in panes.values()}
+        windows = [w for w in windows if w['address'] not in occupied]
     if not windows:
         return
     selected = choose(windows, OPPOSITE[direction])
-    if selected is None:
+    if selected is None or not any(w['address'] == selected for w in windows):
         return
     # A window may close or the user may change workspace while choosing.
     current = {w['address']: w for w in query('clients') if w.get('mapped')}
@@ -185,25 +300,43 @@ def snap(direction):
     monitor_now = next((m for m in query('monitors') if m['id'] == monitor['id']), {})
     if monitor_now.get('activeWorkspace', {}).get('id') != workspace or monitor_now.get('specialWorkspace', {}).get('name'):
         return
+    if nested:
+        panes = members(layout, current.values(), monitor['id'], workspace)
+        if len(panes) != len(layout):
+            return
+        del panes[slot]
+    else:
+        panes = {}
     # Reapply the source box in case extracting the companion changed its group.
     place(target, destination, companion)
     place(source_now, destination, own)
     dispatch('focus', window='address:' + selected)
+    panes.update({own_slot: source_now, other_slot: target})
+    save_layout(path, panes)
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('direction', choices=[*OPPOSITE, 'switch'])
+    parser.add_argument('direction', choices=[*OPPOSITE, 'switch', 'reflow'])
+    parser.add_argument('--removed')
+    parser.add_argument('--monitor', type=int)
+    parser.add_argument('--workspace', type=int)
     args = parser.parse_args()
     if args.direction == 'switch':
         switch_window()
         return
     with (Path(os.environ['XDG_RUNTIME_DIR']) / 'dotfiles-snap-assist.lock').open('a') as lock:
         try:
-            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            wait = args.direction == 'reflow'
+            fcntl.flock(lock, fcntl.LOCK_EX if wait else fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError:
             return
-        snap(args.direction)
+        if args.direction == 'reflow':
+            if None in (args.removed, args.monitor, args.workspace):
+                parser.error('reflow requires the minimized window, monitor and workspace')
+            reflow(args.removed, args.monitor, args.workspace)
+        else:
+            snap(args.direction)
 
 
 if __name__ == '__main__':

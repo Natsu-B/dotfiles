@@ -65,10 +65,15 @@ local storage = "special:minimized"
 local function minimize()
     local w = hl.get_active_window()
     if not w or not w.workspace or w.workspace.name == storage then return end
-    local selector = "address:" .. w.address
+    local address, monitor, workspace = w.address, w.monitor, w.workspace.id
+    local selector = "address:" .. address
     if w.pinned then hl.dispatch(hl.dsp.window.pin({ window = selector, action = "off" })) end
     if w.group then hl.dispatch(hl.dsp.window.move({ window = selector, out_of_group = true })) end
     hl.dispatch(hl.dsp.window.move({ window = selector, workspace = storage, follow = false }))
+    if monitor and workspace then
+        hl.dispatch(hl.dsp.exec_cmd(string.format(
+            "%s reflow --removed %s --monitor %d --workspace %d", c.snapAssist, address, monitor.id, workspace)))
+    end
 end
 
 -- Hyprland emits urgent before focusing an activation request. Move the
