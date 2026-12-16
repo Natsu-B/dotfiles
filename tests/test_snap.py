@@ -1,6 +1,7 @@
 """Snap-assist behavior without moving windows on the running desktop."""
 import copy
 import importlib.util
+from itertools import permutations
 from pathlib import Path
 import subprocess
 import tempfile
@@ -15,6 +16,11 @@ spec.loader.exec_module(snap)
 
 class SnapTests(unittest.TestCase):
     def setUp(self):
+        runtime = tempfile.TemporaryDirectory()
+        self.addCleanup(runtime.cleanup)
+        env = patch.dict(snap.os.environ, XDG_RUNTIME_DIR=runtime.name)
+        env.start()
+        self.addCleanup(env.stop)
         self.source = dict(address='0x123', mapped=True, hidden=False, monitor=0,
                            workspace=dict(id=1, name='1'), fullscreen=1, floating=False)
         self.target = dict(address='0x456', mapped=True, hidden=False, monitor=1,
@@ -141,6 +147,128 @@ class SnapTests(unittest.TestCase):
         self.run_snap(choose=lambda *args: None)
         self.assertEqual(self.source['workspace'], dict(id=-1337, name='research'))
         self.assertFalse(any('workspace' in options for _, options in self.calls))
+
+    def split(self, source, direction, target):
+        with patch.object(snap, 'query', side_effect=self.query), \
+             patch.object(snap, 'dispatch', side_effect=self.dispatch), \
+             patch.object(snap, 'choose', return_value=target and target['address']) as picker:
+            with patch.object(self, 'source', source):
+                snap.snap(direction)
+        return picker
+
+    def minimize(self, window):
+        window['workspace'] = dict(id=-97, name='special:minimized')
+        with patch.object(snap, 'query', side_effect=self.query), \
+             patch.object(snap, 'dispatch', side_effect=self.dispatch):
+            snap.reflow(window['address'], 0, 1)
+
+    def check_slot(self, window, slot):
+        self.assertEqual((*window['at'], *window['size']), snap.rectangle(self.monitor, slot, 2))
+
+    def test_sole_unsnapped_window_maximizes_but_multiple_do_not(self):
+        a, b, c = self.windows
+        b['monitor'], b['workspace'] = 0, dict(id=1, name='1')
+        self.minimize(a)
+        self.assertEqual(self.calls, [])
+        self.minimize(b)
+        self.assertEqual(c['fullscreen'], 1)
+
+    def test_split_to_four_then_collapse_to_maximized(self):
+        a, b, c = self.windows
+        d = dict(c, address='0xabcd')
+        self.windows.append(d)
+        self.split(a, 'left', b)
+        picker = self.split(b, 'up', c)
+        self.assertEqual([w['address'] for w in picker.call_args.args[0]], ['0x789', '0xabcd'])
+        self.check_slot(a, 'left')
+        self.check_slot(b, 'right/up')
+        self.check_slot(c, 'right/down')
+        self.split(a, 'down', d)
+        self.check_slot(a, 'left/down')
+        self.check_slot(d, 'left/up')
+        self.minimize(c)
+        self.check_slot(b, 'right')
+        self.check_slot(d, 'left/up')
+        self.check_slot(a, 'left/down')
+        self.minimize(d)
+        self.check_slot(a, 'left')
+        self.check_slot(b, 'right')
+        self.minimize(b)
+        self.assertEqual(a['fullscreen'], 1)
+        self.assertEqual(self.calls[-1], ('window.fullscreen_state',
+                         dict(window='address:0x123', internal=1, client=1, action='set')))
+        self.assertFalse(snap.layout_path(0, 1).exists())
+
+    def test_minimizing_large_pane_promotes_the_other_two(self):
+        a, b, c = self.windows
+        self.split(a, 'down', b)
+        self.split(b, 'right', c)
+        self.check_slot(b, 'up/right')
+        self.minimize(a)
+        self.check_slot(b, 'right')
+        self.check_slot(c, 'left')
+
+    def test_nested_cancel_keeps_both_halves(self):
+        a, b, c = self.windows
+        self.split(a, 'left', b)
+        before = copy.deepcopy(self.windows)
+        self.split(a, 'up', None)
+        self.assertEqual(self.windows, before)
+        self.minimize(a)
+        self.assertEqual(b['fullscreen'], 1)
+        self.assertEqual(c, before[2])
+
+    def test_reflow_ignores_unrelated_or_reused_windows(self):
+        a, b, c = self.windows
+        self.split(a, 'left', b)
+        self.calls.clear()
+        self.minimize(c)
+        self.assertEqual(self.calls, [])
+        b['pid'] = 777
+        self.minimize(a)
+        self.assertEqual(self.calls, [])
+
+    def test_reflow_does_not_follow_window_across_monitors(self):
+        a, b, _ = self.windows
+        self.split(a, 'right', b)
+        b['monitor'] = 1
+        self.calls.clear()
+        self.minimize(a)
+        self.assertEqual(self.calls, [])
+
+    def test_every_minimize_order_preserves_remaining_screen_area(self):
+        for axis, cross in [('left', 'up'), ('up', 'left')]:
+            for order in permutations(range(4)):
+                with self.subTest(axis=axis, order=order):
+                    a, b, c, d = [dict(self.other, address=hex(i + 1), pid=i + 10) for i in range(4)]
+                    self.windows = [a, b, c, d]
+                    self.split(a, axis, b)
+                    self.split(a, cross, c)
+                    self.split(b, cross, d)
+                    for step, index in enumerate(order[:3]):
+                        self.minimize(self.windows[index])
+                        remaining = [self.windows[i] for i in order[step + 1:]]
+                        if len(remaining) == 1:
+                            self.assertEqual(remaining[0]['fullscreen'], 1)
+                            continue
+                        boxes = [(w['at'][0] - 2, w['at'][1] - 2,
+                                  w['size'][0] + 4, w['size'][1] + 4) for w in remaining]
+                        self.assertEqual(sum(width * height for _, _, width, height in boxes),
+                                         1920 * (1200 - 38))
+                        for x, y, width, height in boxes:
+                            for u, v, other_width, other_height in boxes:
+                                if (x, y) != (u, v):
+                                    self.assertTrue(x + width <= u or u + other_width <= x or
+                                                    y + height <= v or v + other_height <= y)
+                        self.assertEqual(len(set(boxes)), len(boxes))
+
+    def test_quarters_cover_odd_scaled_rotated_area(self):
+        monitor = dict(width=1202, height=1922, scale=1.5, transform=1,
+                       x=-1281, y=-50, reserved=[10, 40, 20, 30])
+        cells = [snap.rectangle(monitor, slot, 2) for slot in
+                 ('left/up', 'right/up', 'left/down', 'right/down')]
+        self.assertEqual(cells, [(-1269, -8, 621, 361), (-644, -8, 622, 361),
+                                 (-1269, 357, 621, 362), (-644, 357, 622, 362)])
 
     def test_scaled_rotated_monitor_and_negative_origin(self):
         monitor = dict(width=1200, height=1920, scale=1.5, transform=1,

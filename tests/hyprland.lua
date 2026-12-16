@@ -92,7 +92,8 @@ assert(input.follow_mouse == 1)
 local minimize = bindings['SUPER + code:58'].action
 minimize(); assert(#moves == 0)
 monitors[1].active_workspace = {id=1, name='1'}
-local first = {address='0x123', mapped=true, workspace={name='1'}}
+monitors[1].id = 0
+local first = {address='0x123', mapped=true, monitor=monitors[1], workspace={name='1',id=1}}
 local second = {address='0x456', mapped=true, workspace={name='1'}}
 for i, w in ipairs({first, second}) do
     activeWindow = w
@@ -102,6 +103,8 @@ for i, w in ipairs({first, second}) do
     w.workspace = {name='special:minimized'}
 end
 minimize(); assert(#moves == 2)
+assert(#executions == 1 and executions[1] == 'snapAssist reflow --removed 0x123 --monitor 0 --workspace 1')
+executions = {}
 events['window.urgent'](first)
 assert(#moves == 3 and moves[3].workspace == 1 and moves[3].window == 'address:0x123')
 events['window.urgent']({mapped=true, workspace={name='special:other'}})
