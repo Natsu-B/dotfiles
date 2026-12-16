@@ -85,6 +85,7 @@ startup() -- timer is not duplicated if startup follows an already-live monitor
 assert(count == 80, 'Expected 80 bindings, got ' .. count)
 assert(not bindings['SUPER + CTRL + code:58'])
 local rule = rules['desktop-floating']
+assert(rule.maximize == true and not rule.fullscreen, 'New windows must maximize without covering DMS')
 assert(rule.float and rule.center and rule.match.float == false and rule.match.fullscreen == false)
 assert(rule.size == 'monitor_w*0.80 monitor_h*0.80')
 assert(input.follow_mouse == 1)
@@ -109,19 +110,6 @@ monitors[1].active_workspace = {id=-42, name='work'}
 events['window.urgent'](second)
 assert(moves[4].workspace == 'name:work' and moves[4].window == 'address:0x456')
 events['window.close'](first)
-local screen = {width=2880, height=1800, scale=1.5, transform=0, x=0, y=0}
-activeWindow = {address='0x987', floating=true, fullscreen=0, workspace={id=1}, monitor=screen,
-    size={x=1536,y=960}, at={x=192,y=120}}
-events['window.open'](activeWindow)
-assert(#moves == 4) -- first window stays centered
-windows = {{address='0x321', floating=true, mapped=true, workspace={id=1}, at={x=192,y=120}}}
-events['window.open'](activeWindow)
-assert(#moves == 5 and moves[5].x == 220 and moves[5].y == 148)
-activeWindow.size = {x=500,y=300}
-activeWindow.at = {x=192,y=120}
-events['window.open'](activeWindow)
-assert(#moves == 5) -- native dialog
-windows = {}
 local touchpad = 'syna8022:00-06cb:ce67-touchpad'
 assert(input.touchpad.disable_while_typing)
 assert(devices[touchpad].enabled == false)
@@ -166,9 +154,18 @@ for _, chord in ipairs({'SUPER + code:41', 'SUPER + CTRL + code:41', 'SUPER + SH
         end
     end
 end
+local maximize = bindings['SUPER + code:41'].action
+-- A window maximized at map time has no saved Win+F frame. Let Hyprland
+-- restore the geometry it captured when applying the maximize rule.
+activeWindow = {address='0x987', floating=true, fullscreen=1, fullscreen_client=1,
+    workspace={id=1, name='1'}, monitor={id=0}, size={x=1920,y=1160}, at={x=0,y=40}}
+local movesBeforeRestore = #moves
+maximize()
+assert(activeWindow.fullscreen == 0 and activeWindow.fullscreen_client == 0)
+assert(activeWindow.floating and #moves == movesBeforeRestore)
+
 -- A single tiled window needs a visible normal size, even on a recalled
 -- minimized workspace; subsequent toggles must preserve that exact rectangle.
-local maximize = bindings['SUPER + code:41'].action
 activeWindow = {address='0x100', pid=100, monitor={id=0}, workspace={name='special:minimized-100'},
     at={x=2,y=40}, size={x=1800,y=1000}, floating=false, fullscreen=0, fullscreen_client=0}
 windows = {activeWindow}
